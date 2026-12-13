@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Monte Carlo Planner
+Comment=Simulate thousands of possible financial futures
+Exec=sh -c "chromium --app=http://localhost:8002 || chromium-browser --app=http://localhost:8002"
+Icon=accessories-calculator
+Terminal=false
+Categories=Office;Finance;

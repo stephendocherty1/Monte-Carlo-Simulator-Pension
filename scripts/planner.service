@@ -1,0 +1,11 @@
+[Unit]
+Description=Monte Carlo financial planner
+After=network.target
+
+[Service]
+WorkingDirectory=__APP_DIR__
+ExecStart=__APP_DIR__/.venv/bin/python -m planner.app
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

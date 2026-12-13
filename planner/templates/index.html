@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monte Carlo Planner</title>
+<style>
+  :root { --bg:#0e1a24; --panel:#152634; --ink:#e8f1f6; --muted:#8fa7b6; --line:#24394a;
+          --accent:#4fd1a5; --band1:rgba(79,209,165,.18); --band2:rgba(79,209,165,.35);
+          --target:#f6c453; --bad:#ff7a7a; --c2:#7aa7ff; --c3:#f6c453; --c4:#ff8fd1; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:1280px; margin:0 auto; padding:20px 16px 48px; display:grid; grid-template-columns:340px 1fr; gap:16px; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  h1 { font-size:24px; margin:0 0 2px; grid-column:1/-1; }
+  .sub { color:var(--muted); margin:0 0 6px; grid-column:1/-1; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 6px; }
+  label { display:grid; grid-template-columns:1fr 110px; align-items:center; gap:8px; margin:5px 0; color:var(--muted); }
+  input, select { width:100%; background:#0f1e2a; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:5px 7px; font:inherit; }
+  button { background:var(--accent); color:#05211a; border:0; border-radius:6px; padding:7px 12px; font:inherit; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); font-weight:500; }
+  button.x { background:transparent; color:var(--muted); padding:2px 6px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .events .ev { display:grid; grid-template-columns:60px 90px 1fr 26px; gap:6px; margin:4px 0; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
+  .card { background:#0f1e2a; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .card .k { color:var(--muted); font-size:12px; }
+  .card .v { font-size:22px; font-weight:700; margin-top:2px; }
+  .good { color:var(--accent); } .warn { color:var(--target); } .bad { color:var(--bad); }
+  svg { width:100%; height:auto; display:block; }
+  .axis text { fill:var(--muted); font-size:11px; }
+  .axis line, .grid line { stroke:var(--line); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; color:var(--muted); font-size:12px; margin-top:6px; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:2px; vertical-align:-2px; margin-right:5px; }
+  .err { color:var(--bad); min-height:18px; }
+  .saved { max-height:160px; overflow:auto; }
+  .saved div { display:flex; align-items:center; gap:6px; margin:3px 0; }
+  .note { color:var(--muted); font-size:12px; }
+  .tabs { display:flex; gap:6px; margin-bottom:10px; }
+  .tabs button.on { background:var(--accent); color:#05211a; }
+  .tabs button:not(.on) { background:transparent; color:var(--muted); border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Monte Carlo Planner</h1>
+  <p class="sub">Thousands of possible futures, not one guess. Runs entirely on this Pi.</p>
+
+  <section class="panel" id="inputs">
+    <h2>Scenario</h2>
+    <label>Name <input id="name"></label>
+
+    <h3>Money</h3>
+    <label>Starting value (£) <input id="start_value" type="number" step="1000"></label>
+    <label>Monthly contribution (£) <input id="monthly_contribution" type="number" step="50"></label>
+    <label>Contribution rise / yr (%) <input id="contribution_growth" type="number" step="0.5"></label>
+    <label>Years to simulate <input id="years" type="number" min="1" max="50"></label>
+
+    <h3>Target</h3>
+    <label>Target (£) <input id="target" type="number" step="5000"></label>
+    <label>By year <input id="target_year" type="number" step="0.5"></label>
+
+    <h3>Allocation (%)</h3>
+    <label>Equities <input id="alloc_equities" type="number" step="5"></label>
+    <label>Bonds <input id="alloc_bonds" type="number" step="5"></label>
+    <label>Cash <input id="alloc_cash" type="number" step="5"></label>
+
+    <h3>Assumptions</h3>
+    <label>Equity return / vol (%) <span class="row" style="flex-wrap:nowrap"><input id="ret_equities" type="number" step="0.5"><input id="vol_equities" type="number" step="1"></span></label>
+    <label>Bond return / vol (%) <span class="row" style="flex-wrap:nowrap"><input id="ret_bonds" type="number" step="0.5"><input id="vol_bonds" type="number" step="1"></span></label>
+    <label>Cash return / vol (%) <span class="row" style="flex-wrap:nowrap"><input id="ret_cash" type="number" step="0.25"><input id="vol_cash" type="number" step="0.5"></span></label>
+    <label>Fees / yr (%) <input id="annual_fees" type="number" step="0.05"></label>
+    <label>Inflation / yr (%) <input id="inflation" type="number" step="0.25"></label>
+    <label>Simulations <select id="simulations"><option>1000</option><option>5000</option><option>10000</option></select></label>
+
+    <h3>One-off events</h3>
+    <div class="events" id="events"></div>
+    <button class="ghost" id="addEvent" type="button">+ Add event</button>
+    <p class="note">Positive = money in (bonus). Negative = money out (house deposit).</p>
+
+    <div class="row" style="margin-top:12px">
+      <button id="runBtn" type="button">Run simulation</button>
+      <button class="ghost" id="saveBtn" type="button">Save scenario</button>
+    </div>
+    <p class="err" id="err"></p>
+
+    <h3>Saved scenarios</h3>
+    <div class="saved" id="saved"><span class="note">None yet.</span></div>
+    <button class="ghost" id="compareBtn" type="button" style="margin-top:8px">Compare ticked</button>
+  </section>
+
+  <section>
+    <div class="panel">
+      <div class="cards" id="cards"></div>
+      <div class="tabs"><button class="on" data-mode="nominal" type="button">Nominal £</button><button data-mode="real" type="button">Today's money</button></div>
+      <div id="fan"></div>
+      <div class="legend">
+        <span><span class="sw" style="background:var(--band1)"></span>10th–90th percentile</span>
+        <span><span class="sw" style="background:var(--band2)"></span>25th–75th</span>
+        <span><span class="sw" style="background:var(--accent)"></span>Median</span>
+        <span><span class="sw" style="background:var(--target)"></span>Target</span>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Where you could end up</h2>
+      <div id="hist"></div>
+    </div>
+    <div class="panel" style="margin-top:16px" id="comparePanel" hidden>
+      <h2>Scenario comparison (median, same market paths)</h2>
+      <div id="compare"></div>
+      <div class="legend" id="compareLegend"></div>
+      <div class="cards" id="compareCards" style="margin-top:12px"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const DEFAULTS = {{ defaults | tojson }};
+const ASSETS = ["equities", "bonds", "cash"];
+const $ = id => document.getElementById(id);
+const pct = x => Math.round(x * 1000) / 10;
+let last = null, mode = "nominal";
+
+const gbp = v => {
+  const a = Math.abs(v), s = v < 0 ? "-" : "";
+  if (a >= 1e6) return s + "£" + (a / 1e6).toFixed(2) + "m";
+  if (a >= 1e3) return s + "£" + Math.round(a / 1e3) + "k";
+  return s + "£" + Math.round(a);
+};
+
+function fill(s) {
+  $("name").value = s.name;
+  for (const k of ["start_value", "monthly_contribution", "years", "target", "target_year"]) $(k).value = s[k];
+  for (const k of ["contribution_growth", "annual_fees", "inflation"]) $(k).value = pct(s[k]);
+  for (const a of ASSETS) {
+    $("alloc_" + a).value = pct(s.allocation[a]);
+    $("ret_" + a).value = pct(s.expected_returns[a]);
+    $("vol_" + a).value = pct(s.volatilities[a]);
+  }
+  $("simulations").value = String(s.simulations);
+  $("events").innerHTML = "";
+  (s.events || []).forEach(addEvent);
+}
+
+function addEvent(ev = {year: 1, amount: 10000, label: ""}) {
+  const row = document.createElement("div");
+  row.className = "ev";
+  row.innerHTML = `<input type="number" step="0.5" title="Year" value="${ev.year}">
+    <input type="number" step="1000" title="Amount (£)" value="${ev.amount}">
+    <input title="Label" placeholder="e.g. Bonus" value="${(ev.label || "").replace(/"/g, "&quot;")}">
+    <button class="x" type="button" title="Remove">✕</button>`;
+  row.querySelector("button").onclick = () => row.remove();
+  $("events").appendChild(row);
+}
+
+function read() {
+  const n = id => parseFloat($(id).value) || 0;
+  const s = {
+    name: $("name").value || "Scenario",
+    start_value: n("start_value"), monthly_contribution: n("monthly_contribution"),
+    contribution_growth: n("contribution_growth") / 100, years: Math.round(n("years")),
+    target: n("target"), target_year: n("target_year"),
+    annual_fees: n("annual_fees") / 100, inflation: n("inflation") / 100,
+    simulations: parseInt($("simulations").value, 10),
+    allocation: {}, expected_returns: {}, volatilities: {}, events: [],
+  };
+  for (const a of ASSETS) {
+    s.allocation[a] = n("alloc_" + a) / 100;
+    s.expected_returns[a] = n("ret_" + a) / 100;
+    s.volatilities[a] = n("vol_" + a) / 100;
+  }
+  for (const row of $("events").children) {
+    const [y, amt, lbl] = row.querySelectorAll("input");
+    s.events.push({year: parseFloat(y.value) || 0, amount: parseFloat(amt.value) || 0, label: lbl.value});
+  }
+  return s;
+}
+
+async function api(path, body, method = "POST") {
+  const res = await fetch(path, {method, headers: {"Content-Type": "application/json"},
+                                 body: body ? JSON.stringify(body) : undefined});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Something went wrong");
+  return data;
+}
+
+// ---------- SVG charts ----------
+const W = 860, H = 360, P = {l: 64, r: 16, t: 14, b: 34};
+const svgEl = (tag, attrs = {}, parent) => {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  if (parent) parent.appendChild(el);
+  return el;
+};
+const niceMax = v => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); return Math.ceil(v / p) * p; };
+
+function frame(container, xMax, yMax, xLabel) {
+  container.innerHTML = "";
+  const svg = svgEl("svg", {viewBox: `0 0 ${W} ${H}`}, container);
+  const x = v => P.l + (v / xMax) * (W - P.l - P.r);
+  const y = v => H - P.b - (v / yMax) * (H - P.t - P.b);
+  const g = svgEl("g", {class: "axis"}, svg);
+  for (let i = 0; i <= 5; i++) {
+    const v = yMax * i / 5;
+    svgEl("line", {x1: P.l, x2: W - P.r, y1: y(v), y2: y(v), opacity: .5}, g);
+    svgEl("text", {x: P.l - 8, y: y(v) + 4, "text-anchor": "end"}, g).textContent = gbp(v);
+  }
+  const stepX = Math.max(1, Math.ceil(xMax / 10));
+  for (let v = 0; v <= xMax; v += stepX) {
+    svgEl("text", {x: x(v), y: H - P.b + 18, "text-anchor": "middle"}, g).textContent = xLabel(v);
+  }
+  return {svg, x, y};
+}
+
+function area(svg, xs, lo, hi, x, y, fillColor) {
+  let d = `M${x(xs[0])},${y(hi[0])}`;
+  for (let i = 1; i < xs.length; i++) d += `L${x(xs[i])},${y(hi[i])}`;
+  for (let i = xs.length - 1; i >= 0; i--) d += `L${x(xs[i])},${y(lo[i])}`;
+  svgEl("path", {d: d + "Z", fill: fillColor, stroke: "none"}, svg);
+}
+function line(svg, xs, ys, x, y, color, width = 2.5, dash = "") {
+  const d = xs.map((v, i) => `${i ? "L" : "M"}${x(v)},${y(ys[i])}`).join("");
+  svgEl("path", {d, fill: "none", stroke: color, "stroke-width": width, "stroke-dasharray": dash}, svg);
+}
+
+function drawFan() {
+  if (!last) return;
+  const b = last[mode], years = last.months.map(m => m / 12);
+  const css = getComputedStyle(document.documentElement);
+  const yMax = niceMax(Math.max(...b.p90, last.target) * 1.05);
+  const {svg, x, y} = frame($("fan"), years[years.length - 1], yMax, v => "Y" + Math.round(v));
+  area(svg, years, b.p10, b.p90, x, y, css.getPropertyValue("--band1"));
+  area(svg, years, b.p25, b.p75, x, y, css.getPropertyValue("--band2"));
+  line(svg, years, b.p50, x, y, css.getPropertyValue("--accent"));
+  const tx = x(last.target_month / 12);
+  svgEl("line", {x1: P.l, x2: W - P.r, y1: y(last.target), y2: y(last.target),
+                 stroke: css.getPropertyValue("--target"), "stroke-dasharray": "6 5", "stroke-width": 1.5}, svg);
+  svgEl("line", {x1: tx, x2: tx, y1: P.t, y2: H - P.b, stroke: css.getPropertyValue("--target"),
+                 "stroke-dasharray": "2 4", "stroke-width": 1}, svg);
+}
+
+function drawHist() {
+  const {counts, edges} = last.histogram;
+  const css = getComputedStyle(document.documentElement);
+  const maxC = Math.max(...counts), xMax = edges[edges.length - 1], xMin = edges[0];
+  $("hist").innerHTML = "";
+  const svg = svgEl("svg", {viewBox: `0 0 ${W} 220`}, $("hist"));
+  const h = 220, x = v => P.l + ((v - xMin) / (xMax - xMin || 1)) * (W - P.l - P.r);
+  counts.forEach((c, i) => {
+    const bh = (c / maxC) * (h - 50);
+    svgEl("rect", {x: x(edges[i]) + 1, y: h - 30 - bh, width: Math.max(1, x(edges[i + 1]) - x(edges[i]) - 2),
+                   height: bh, rx: 2, fill: edges[i] >= last.target ? css.getPropertyValue("--accent") : "#3b5568"}, svg);
+  });
+  const g = svgEl("g", {class: "axis"}, svg);
+  for (let i = 0; i <= 5; i++) {
+    const v = xMin + (xMax - xMin) * i / 5;
+    const anchor = i === 0 ? "start" : i === 5 ? "end" : "middle";
+    svgEl("text", {x: x(v), y: h - 10, "text-anchor": anchor}, g).textContent = gbp(v);
+  }
+  svgEl("text", {x: W - P.r, y: 14, "text-anchor": "end", fill: css.getPropertyValue("--muted"), "font-size": 11}, svg)
+    .textContent = "Final value after " + Math.round(last.months.length / 12) + " years (green = at or above target)";
+}
+
+function cards() {
+  const s = last.summary, p = s.prob_target;
+  const cls = p >= 0.75 ? "good" : p >= 0.5 ? "warn" : "bad";
+  const c = [
+    ["Chance of hitting target", `<span class="${cls}">${Math.round(p * 100)}%</span>`],
+    ["Median at target year", gbp(s.median_at_target_year)],
+    ["Median final value", gbp(s.median_final)],
+    ["…in today's money", gbp(s.median_final_real)],
+    ["Range (10th–90th)", `${gbp(s.p10_final)} – ${gbp(s.p90_final)}`],
+    ["Total paid in", gbp(s.total_paid_in)],
+    ["Portfolio assumption", `${(s.blended_return * 100).toFixed(1)}% ± ${(s.blended_volatility * 100).toFixed(1)}%`],
+  ];
+  if (s.prob_depleted > 0) c.push(["Chance of running out", `<span class="bad">${Math.round(s.prob_depleted * 100)}%</span>`]);
+  $("cards").innerHTML = c.map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+}
+
+async function simulate() {
+  $("err").textContent = "";
+  $("runBtn").disabled = true;
+  try {
+    last = await api("/api/simulate", read());
+    cards(); drawFan(); drawHist();
+  } catch (e) { $("err").textContent = e.message; }
+  $("runBtn").disabled = false;
+}
+
+async function refreshSaved() {
+  const all = await api("/api/scenarios", null, "GET");
+  const names = Object.keys(all);
+  $("saved").innerHTML = names.length ? "" : '<span class="note">None yet.</span>';
+  for (const name of names) {
+    const d = document.createElement("div");
+    d.innerHTML = `<input type="checkbox" style="width:auto"><a href="#" style="color:var(--ink);flex:1"></a><button class="x" type="button" title="Delete">✕</button>`;
+    d.querySelector("a").textContent = name;
+    d.querySelector("input").value = name;
+    d.querySelector("a").onclick = ev => { ev.preventDefault(); fill(all[name]); simulate(); };
+    d.querySelector("button").onclick = async () => { await api("/api/scenarios/" + encodeURIComponent(name), null, "DELETE"); refreshSaved(); };
+    $("saved").appendChild(d);
+  }
+}
+
+async function compare() {
+  const names = [...$("saved").querySelectorAll("input:checked")].map(i => i.value);
+  $("err").textContent = "";
+  try {
+    const res = await api("/api/compare", {names});
+    const css = getComputedStyle(document.documentElement);
+    const colours = ["--accent", "--c2", "--c3", "--c4"].map(v => css.getPropertyValue(v));
+    const key = mode === "real" ? "median_real" : "median";
+    const xMax = Math.max(...res.map(r => r.months.length - 1)) / 12;
+    const yMax = niceMax(Math.max(...res.flatMap(r => r[key])) * 1.05);
+    $("comparePanel").hidden = false;
+    const {svg, x, y} = frame($("compare"), xMax, yMax, v => "Y" + Math.round(v));
+    res.forEach((r, i) => line(svg, r.months.map(m => m / 12), r[key], x, y, colours[i]));
+    $("compareLegend").innerHTML = res.map((r, i) => `<span><span class="sw" style="background:${colours[i]}"></span>${r.name}</span>`).join("");
+    $("compareCards").innerHTML = res.map((r, i) => `<div class="card"><div class="k" style="color:${colours[i]}">${r.name}</div>
+      <div class="v">${Math.round(r.summary.prob_target * 100)}%</div><div class="k">chance of target · median ${gbp(r.summary.median_final)}</div></div>`).join("");
+  } catch (e) { $("err").textContent = e.message; }
+}
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(o => o.classList.toggle("on", o === b));
+  mode = b.dataset.mode; drawFan();
+});
+$("addEvent").onclick = () => addEvent();
+$("runBtn").onclick = simulate;
+$("compareBtn").onclick = compare;
+$("saveBtn").onclick = async () => {
+  try { await api("/api/scenarios", read()); refreshSaved(); $("err").textContent = ""; }
+  catch (e) { $("err").textContent = e.message; }
+};
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") simulate(); });
+
+fill(DEFAULTS);
+refreshSaved();
+simulate();
+</script>
+</body>
+</html>
